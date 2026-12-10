@@ -1,0 +1,6 @@
+{
+  "name": "image-size",
+  "version": "2.3.0-compat.1",
+  "private": true,
+  "main": "index.cjs"
+}
