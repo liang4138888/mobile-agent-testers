@@ -8,7 +8,7 @@ set -euo pipefail
 
 command -v python3 >/dev/null || { echo "python3 is required" >&2; exit 1; }
 command -v openssl >/dev/null || { echo "openssl is required" >&2; exit 1; }
-script_dir=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 plugin_file="$script_dir/codex_router_transformer.js"
 [ -f "$plugin_file" ] || { echo "Codex router transformer is missing: $plugin_file" >&2; exit 1; }
 
@@ -173,7 +173,7 @@ if [ "$ready" -ne 1 ]; then
 fi
 
 emit_env() {
-  local key=$1 value=${!1}
+  local key=$1 value=$2
   if [ -n "${GITHUB_ENV:-}" ]; then
     printf '%s=%s\n' "$key" "$value" >> "$GITHUB_ENV"
   else
@@ -193,16 +193,20 @@ API_TIMEOUT_MS=600000
 FORCE_PROMPT_CACHING_5M=1
 CODEX_ROUTER_ACTIVE=1
 
-for key in ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY \
-  CLAUDE_CODE_OAUTH_TOKEN LLM_BASE_URL LLM_API_KEY MODEL \
-  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC API_TIMEOUT_MS FORCE_PROMPT_CACHING_5M \
-  CODEX_ROUTER_ACTIVE; do
-  emit_env "$key"
-done
+emit_env ANTHROPIC_BASE_URL "$ANTHROPIC_BASE_URL"
+emit_env ANTHROPIC_AUTH_TOKEN "$ANTHROPIC_AUTH_TOKEN"
+emit_env ANTHROPIC_API_KEY "$ANTHROPIC_API_KEY"
+emit_env CLAUDE_CODE_OAUTH_TOKEN "$CLAUDE_CODE_OAUTH_TOKEN"
+emit_env LLM_BASE_URL "$LLM_BASE_URL"
+emit_env LLM_API_KEY "$LLM_API_KEY"
+emit_env MODEL "$MODEL"
+emit_env CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC "$CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"
+emit_env API_TIMEOUT_MS "$API_TIMEOUT_MS"
+emit_env FORCE_PROMPT_CACHING_5M "$FORCE_PROMPT_CACHING_5M"
+emit_env CODEX_ROUTER_ACTIVE "$CODEX_ROUTER_ACTIVE"
 for key in ANTHROPIC_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL \
   ANTHROPIC_DEFAULT_HAIKU_MODEL CLAUDE_CODE_SUBAGENT_MODEL; do
-  printf -v "$key" '%s' "$codex_model"
-  emit_env "$key"
+  emit_env "$key" "$codex_model"
 done
 
 echo "Codex model router ready on 127.0.0.1:$port for $codex_model"
