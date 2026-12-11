@@ -20,10 +20,10 @@ Good for many phones on an app you already know, a quick check before a release,
 Claude Code can talk to any API that speaks Anthropic's Messages format. Several providers offer one, often for less, and some are easier to pay for in China.
 
 1. Create a key with the provider and add it as the `LLM_API_KEY` secret: `gh secret set LLM_API_KEY`.
-2. Run with `-f llm_base_url=<base URL> -f model=<the provider's model name>`. Start with one persona:
+2. Run with `-f model_provider=custom -f llm_base_url=<base URL> -f model=<the provider's model name>`. Start with one persona:
 
 ```bash
-gh workflow run agent-testers.yml -f llm_base_url=https://openrouter.ai/api -f model=<a model with image input> \
+gh workflow run agent-testers.yml -f model_provider=custom -f llm_base_url=https://openrouter.ai/api -f model=<a model with image input> \
   -f android_personas=anna -f ios_personas=none
 ```
 

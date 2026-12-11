@@ -1,5 +1,6 @@
 # One click: build the app for Android and iOS, then give one emulator or
-# simulator to each persona, each driven by a headless Claude Code agent.
+# simulator to each persona, each driven by a headless Claude Code tool loop. The
+# default model is the internal Codex provider, translated by scripts/codex_router.sh.
 # Everything readable (build logs, screenshots, reports) is encrypted with
 # results_public.pem before upload, because logs of a public repo are public.
 # Decrypt on your machine with: bash scripts/collect.sh <run id>
@@ -20,6 +21,15 @@ on:
       web_url:
         description: "Address of the site or web app for the web personas (https://...)"
         default: ""
+      android_runner:
+        description: "Runner label for Android agents; use your internal-network self-hosted label for the Codex provider"
+        default: "ubuntu-latest"
+      ios_runner:
+        description: "Runner label for iOS agents; use your internal-network macOS self-hosted label for the Codex provider"
+        default: "macos-15"
+      web_runner:
+        description: "Runner label for web agents; use your internal-network self-hosted label for the Codex provider"
+        default: "ubuntu-24.04"
       app_dir:
         description: App folder (where package.json is)
         default: demo-app
@@ -57,10 +67,15 @@ on:
         description: "Bug to reproduce instead of exploring: an issue (owner/repo#123 or its URL) or the steps as text. Agents follow it: read it first"
         default: ""
       model:
-        description: "Model: sonnet, opus, haiku (cheapest) or a full Claude id. With llm_base_url, the provider's model name"
-        default: sonnet
+        description: "Model id used by the configured provider"
+        default: gpt-6.1-sol
+      model_provider:
+        description: "codex = the local Codex router; anthropic = an Anthropic token; custom = an Anthropic-compatible LLM API"
+        type: choice
+        options: [codex, anthropic, custom]
+        default: codex
       llm_base_url:
-        description: "Optional: any Anthropic-compatible API instead of Claude (OpenRouter, DeepSeek, Kimi, GLM...), key in the LLM_API_KEY secret. Quality depends on how well the model reads screenshots and reasons: docs/cheaper-models.md"
+        description: "With model_provider=custom: an Anthropic-compatible API (OpenRouter, DeepSeek, Kimi, GLM...); key in LLM_API_KEY. Quality depends on screenshot support: docs/cheaper-models.md"
         default: ""
       block_hosts:
         description: Hosts the app must not reach during tests (analytics, ads), space-separated
@@ -119,11 +134,17 @@ jobs:
           I: ${{ inputs.ios_personas }}
           W: ${{ inputs.web_personas }}
           U: ${{ inputs.web_url }}
+          P: ${{ inputs.model_provider }}
+          C: ${{ inputs.llm_base_url }}
         run: |
           { PERSONAS="$A" PLATFORM=android python3 scripts/matrix.py
             PERSONAS="$I" PLATFORM=ios python3 scripts/matrix.py
             PERSONAS="$W" PLATFORM=web python3 scripts/matrix.py; } >> "$GITHUB_OUTPUT"
           case "$(printf '%s' "$W" | tr -d ' ,')" in ""|none) ;; *) case "$U" in https://*|http://*) ;; *) echo "::error::web_personas needs web_url (https://...)"; exit 1 ;; esac ;; esac
+          if [ "$P" = custom ] && [ -z "$C" ]; then
+            echo "::error::model_provider=custom needs llm_base_url"
+            exit 1
+          fi
 
   build-android:
     needs: plan
@@ -245,7 +266,7 @@ jobs:
 
   android:
     needs: [plan, build-android]
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.android_runner }}
     timeout-minutes: 120
     strategy:
       fail-fast: false
@@ -257,10 +278,16 @@ jobs:
         with: { persist-credentials: false }   # no token in .git/config: the agent reads text the app wrote
       - uses: actions/download-artifact@v4
         with: { name: app-android }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
       - name: Decrypt APK
         env: { ARTIFACT_PASSPHRASE: "${{ secrets.ARTIFACT_PASSPHRASE }}" }
         run: openssl enc -d -aes-256-cbc -pbkdf2 -in app.apk.enc -out app.apk -pass env:ARTIFACT_PASSPHRASE
-      - run: pip install -q pillow && npm install -g --silent @anthropic-ai/claude-code
+      - name: Agent tools
+        run: |
+          pip install -q pillow
+          npm install -g --silent @anthropic-ai/claude-code \
+            @musistudio/claude-code-router@1.0.73
 
       # The emulator resolves DNS through the host (-dns-server 127.0.0.1):
       # dnsmasq answers 0.0.0.0 for blocked hosts, iptables drops their real IPs.
@@ -291,6 +318,14 @@ jobs:
           BUG_REPORT: ${{ inputs.bug_report }}
           GH_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN || github.token }}
         run: bash scripts/bug_report.sh
+
+      - name: Start Codex model router
+        if: inputs.model_provider == 'codex' && ((inputs.replay_traces != '' && inputs.repair != '') || (inputs.replay_traces == '' && inputs.map != 'robot' && inputs.map != 'changes'))
+        env:
+          CODEX_CHAT_COMPLETIONS_URL: ${{ secrets.CODEX_CHAT_COMPLETIONS_URL }}
+          CODEX_API_KEY: ${{ secrets.CODEX_API_KEY }}
+          CODEX_MODEL: ${{ inputs.model }}
+        run: bash scripts/codex_router.sh "$RUNNER_TEMP/codex-router"
 
       # Optional: Explore-Compile-Replay compiles the path of the agent to a Maestro flow,
       # replayed once the agent is done (scripts/ecr_replay.py), or replays the traces kept
@@ -325,8 +360,8 @@ jobs:
       - name: Emulator + agent
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ (inputs.replay_traces == '' || inputs.repair != '') && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
-          ANTHROPIC_API_KEY: ${{ (inputs.replay_traces == '' || inputs.repair != '') && secrets.ANTHROPIC_API_KEY || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.model_provider == 'anthropic' && ((inputs.replay_traces != '' && inputs.repair != '') || (inputs.replay_traces == '' && inputs.map != 'robot' && inputs.map != 'changes')) && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          ANTHROPIC_API_KEY: ${{ inputs.model_provider == 'anthropic' && ((inputs.replay_traces != '' && inputs.repair != '') || (inputs.replay_traces == '' && inputs.map != 'robot' && inputs.map != 'changes')) && secrets.ANTHROPIC_API_KEY || '' }}
           PERSONA: ${{ matrix.persona }}
           DEVICE: ${{ matrix.device }}
           FONT_SCALE: ${{ matrix.font_scale }}
@@ -339,8 +374,8 @@ jobs:
           APP_ID: ${{ inputs.app_id }}
           BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
           MODEL: ${{ inputs.model }}
-          LLM_BASE_URL: ${{ inputs.llm_base_url }}
-          LLM_API_KEY: ${{ (inputs.replay_traces == '' || inputs.repair != '') && secrets.LLM_API_KEY || '' }}
+          LLM_BASE_URL: ${{ inputs.model_provider == 'custom' && inputs.llm_base_url || '' }}
+          LLM_API_KEY: ${{ inputs.model_provider == 'custom' && ((inputs.replay_traces != '' && inputs.repair != '') || (inputs.replay_traces == '' && inputs.map != 'robot' && inputs.map != 'changes')) && secrets.LLM_API_KEY || '' }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
           RECORD_VIDEO: ${{ inputs.record_video }}
           REPLAY_PATH: ${{ inputs.replay_path }}
@@ -363,6 +398,12 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -dns-server 127.0.0.1
           script: bash scripts/android/run_agent.sh
 
+      - name: Stop Codex model router
+        if: always() && inputs.model_provider == 'codex' && ((inputs.replay_traces != '' && inputs.repair != '') || (inputs.replay_traces == '' && inputs.map != 'robot' && inputs.map != 'changes'))
+        run: |
+          HOME="$RUNNER_TEMP/codex-router" ccr stop >/dev/null 2>&1 || true
+          rm -rf "$RUNNER_TEMP/codex-router"
+
       # Counts, durations, hashes and step ids only: no text of the app, no typed text
       - name: Replays, public (replay_traces)
         if: always() && inputs.replay_traces != ''
@@ -382,7 +423,7 @@ jobs:
 
   ios:
     needs: [plan, build-ios]
-    runs-on: macos-15
+    runs-on: ${{ inputs.ios_runner }}
     timeout-minutes: 120
     strategy:
       fail-fast: false
@@ -401,11 +442,14 @@ jobs:
           mkdir -p app && tar xzf app-ios.tgz -C app
       - name: Latest Xcode
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
-      - name: Tools (AXe, Pillow, Claude Code)
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Tools (AXe, Pillow, Claude Code, Codex router)
         run: |
           brew install -q cameroncooke/axe/axe
           python3 -m pip install -q --break-system-packages pillow
-          npm install -g --silent @anthropic-ai/claude-code
+          npm install -g --silent @anthropic-ai/claude-code \
+            @musistudio/claude-code-router@1.0.73
 
       # The simulator uses the Mac's network: /etc/hosts + pf block the hosts.
       - name: Block analytics and ad hosts
@@ -452,10 +496,18 @@ jobs:
           GH_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN || github.token }}
         run: bash scripts/bug_report.sh
 
+      - name: Start Codex model router
+        if: inputs.model_provider == 'codex'
+        env:
+          CODEX_CHAT_COMPLETIONS_URL: ${{ secrets.CODEX_CHAT_COMPLETIONS_URL }}
+          CODEX_API_KEY: ${{ secrets.CODEX_API_KEY }}
+          CODEX_MODEL: ${{ inputs.model }}
+        run: bash scripts/codex_router.sh "$RUNNER_TEMP/codex-router"
+
       - name: Agent
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.model_provider == 'anthropic' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          ANTHROPIC_API_KEY: ${{ inputs.model_provider == 'anthropic' && secrets.ANTHROPIC_API_KEY || '' }}
           PERSONA: ${{ matrix.persona }}
           TEXT_SIZE: ${{ matrix.text_size }}
           THEME: ${{ matrix.theme }}
@@ -467,11 +519,17 @@ jobs:
           APP_ID: ${{ inputs.app_id }}
           BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
           MODEL: ${{ inputs.model }}
-          LLM_BASE_URL: ${{ inputs.llm_base_url }}
-          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_BASE_URL: ${{ inputs.model_provider == 'custom' && inputs.llm_base_url || '' }}
+          LLM_API_KEY: ${{ inputs.model_provider == 'custom' && secrets.LLM_API_KEY || '' }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
           RECORD_VIDEO: ${{ inputs.record_video }}
         run: bash scripts/ios/run_agent.sh
+
+      - name: Stop Codex model router
+        if: always() && inputs.model_provider == 'codex'
+        run: |
+          HOME="$RUNNER_TEMP/codex-router" ccr stop >/dev/null 2>&1 || true
+          rm -rf "$RUNNER_TEMP/codex-router"
 
       # The agent can Write (and the app's build code can write) to the workspace, and this step
       # runs a script by name afterwards: put the trusted scripts and the public key back first.
@@ -491,7 +549,7 @@ jobs:
     # Playwright 1.58.0 has no dependency list yet for Ubuntu 26.04, which
     # ubuntu-latest now resolves to, so `playwright install --with-deps` fails
     # before the browser even starts (#46). Pin to 24.04 until Playwright adds support.
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.web_runner }}
     timeout-minutes: 120
     strategy:
       fail-fast: false
@@ -501,11 +559,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }   # no token in .git/config: the agent reads text the app wrote
-      - name: Tools (Playwright with WebKit and Chromium, Claude Code)
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Tools (Playwright with WebKit and Chromium, Claude Code, Codex router)
         run: |
           python3 -m pip install -q playwright==1.58.0 pillow
           python3 -m playwright install --with-deps webkit chromium > /dev/null
-          npm install -g --silent @anthropic-ai/claude-code
+          npm install -g --silent @anthropic-ai/claude-code \
+            @musistudio/claude-code-router@1.0.73
 
       # The browser also blocks these hosts itself (scripts/web/browser.py), but its routes miss the
       # target of a redirect: /etc/hosts and the firewall close that gap, like on the other runners.
@@ -524,12 +585,20 @@ jobs:
           GH_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN || github.token }}
         run: bash scripts/bug_report.sh
 
+      - name: Start Codex model router
+        if: inputs.model_provider == 'codex'
+        env:
+          CODEX_CHAT_COMPLETIONS_URL: ${{ secrets.CODEX_CHAT_COMPLETIONS_URL }}
+          CODEX_API_KEY: ${{ secrets.CODEX_API_KEY }}
+          CODEX_MODEL: ${{ inputs.model }}
+        run: bash scripts/codex_router.sh "$RUNNER_TEMP/codex-router"
+
       # Hosts of block_hosts are blocked inside the browser (scripts/web/browser.py):
       # the tester is told where a link to one of them would have gone.
       - name: Browser + agent
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.model_provider == 'anthropic' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          ANTHROPIC_API_KEY: ${{ inputs.model_provider == 'anthropic' && secrets.ANTHROPIC_API_KEY || '' }}
           PERSONA: ${{ matrix.persona }}
           DEVICE: ${{ matrix.device }}
           WEB_DEVICE: ${{ matrix.emulate }}
@@ -542,11 +611,17 @@ jobs:
           WEB_URL: ${{ inputs.web_url }}
           BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
           MODEL: ${{ inputs.model }}
-          LLM_BASE_URL: ${{ inputs.llm_base_url }}
-          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_BASE_URL: ${{ inputs.model_provider == 'custom' && inputs.llm_base_url || '' }}
+          LLM_API_KEY: ${{ inputs.model_provider == 'custom' && secrets.LLM_API_KEY || '' }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
           RECORD_VIDEO: ${{ inputs.record_video }}
         run: bash scripts/web/run_agent.sh
+
+      - name: Stop Codex model router
+        if: always() && inputs.model_provider == 'codex'
+        run: |
+          HOME="$RUNNER_TEMP/codex-router" ccr stop >/dev/null 2>&1 || true
+          rm -rf "$RUNNER_TEMP/codex-router"
 
       # The agent can Write (and the app's build code can write) to the workspace, and this step
       # runs a script by name afterwards: put the trusted scripts and the public key back first.

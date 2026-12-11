@@ -33,14 +33,18 @@ right to left...), uses your app like a new user (or runs through the feature yo
 point it at) and writes a bug report with screenshots. Flutter, React Native, Expo, native Kotlin and Swift, Kotlin
 Multiplatform, Capacitor and .NET MAUI.
 
-GitHub's runners are free for public repos. You only pay for the model, with your
-Claude subscription or API key: about $0.15 to $0.55 per phone in [these runs](docs/runs/).
+This fork uses the internal Codex model currently configured in Codex desktop.
+The Claude Code CLI remains the device-driving tool loop, but no Anthropic token
+is needed. Because that Codex provider is not reachable from GitHub-hosted
+runners, point the workflow at runners on the provider's network. The credential,
+runner labels, and end-to-end startup are documented in
+[Use the Codex model](docs/codex-model.md).
 
 ## Quick start
 
 ```bash
 gh repo create my-testers --public --template pierridotite/mobile-agent-testers --clone
-cd my-testers && ./setup.sh           # key pair + secrets + Claude token (Windows: .\setup.ps1)
+cd my-testers && ./setup.sh --codex   # encrypted results; no Anthropic token prompt
 gh workflow run agent-testers.yml     # demo: 2 Android + 2 iOS testers, ~20 min
 bash scripts/collect.sh <run id>      # decrypts reports, writes runs/<id>/SUMMARY.md
 ```

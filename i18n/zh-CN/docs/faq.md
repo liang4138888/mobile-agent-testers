@@ -1,5 +1,9 @@
 # 常见问题
 
+这个分支默认使用公司内网 Codex 模型。GitHub 托管运行器无法访问它，请使用位于
+模型服务网络中的运行器，并查看[使用 Codex 模型](codex-model.md)。这个路径不需要
+Anthropic 令牌。
+
 [English](../../../docs/faq.md) · 简体中文 · [日本語](../../ja/docs/faq.md) · [Español](../../es/docs/faq.md) · [Português](../../pt-BR/docs/faq.md) · [Tiếng Việt](../../vi/docs/faq.md) · [Türkçe](../../tr/docs/faq.md) · [Deutsch](../../de/docs/faq.md) · [हिन्दी](../../hi/docs/faq.md) · [한국어](../../ko/docs/faq.md) · [العربية](../../ar/docs/faq.md) · [Русский](../../ru/docs/faq.md) · [Bahasa Indonesia](../../id/docs/faq.md) · [Italiano](../../it/docs/faq.md)
 
 ## 20 个智能体会不会把同一个缺陷找 20 遍？

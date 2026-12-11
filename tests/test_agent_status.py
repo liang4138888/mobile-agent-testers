@@ -109,6 +109,12 @@ class Output(unittest.TestCase):
         self.assertIn("::error title=anna could not sign in to the model API::", out)
         self.assertIn("gh secret set LLM_API_KEY", out)
 
+    def test_auth_hint_names_the_codex_router_credentials(self):
+        out, _ = self.run_script({"subtype": "success", "is_error": True, "result": "Invalid API key"},
+                                 env={"GITHUB_ACTIONS": "true", "CODEX_ROUTER_ACTIVE": "1"})
+        self.assertIn("Check CODEX_API_KEY in the runner-local CODEX_ENV_FILE", out)
+        self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", out)
+
     def test_plain_line_on_your_machine(self):
         out, _ = self.run_script({"subtype": "success", "is_error": True, "result": "Credit balance is too low"})
         self.assertEqual(out.strip(), "WARNING: anna: found no API credit")

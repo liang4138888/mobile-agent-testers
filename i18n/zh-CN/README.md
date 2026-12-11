@@ -33,14 +33,16 @@
 德语 iPad，从右到左的阿拉伯语……），像新用户一样使用你的应用（或者按你的要求测某个功能），并写出带截图的缺陷报告。
 支持 Flutter、React Native、Expo、原生 Kotlin 和 Swift、Kotlin Multiplatform、Capacitor 和 .NET MAUI。
 
-公开仓库使用 GitHub 的运行器是免费的。你只需要为模型付费，用你的 Claude 订阅或 API key：
-在[这几次运行](../../docs/runs/)中，每台手机大约 0.15 到 0.55 美元。
+这个分支使用 Codex 桌面版当前配置的公司内网模型。Claude Code CLI 仍负责操作手机
+的工具循环，但不需要 Anthropic 令牌。由于 GitHub 托管运行器无法访问该模型，工作流
+必须使用位于模型服务网络中的运行器。凭据放置、运行器标签和完整启动步骤见
+[使用 Codex 模型](docs/codex-model.md)。
 
 ## 快速开始
 
 ```bash
 gh repo create my-testers --public --template pierridotite/mobile-agent-testers --clone
-cd my-testers && ./setup.sh           # 密钥对 + secrets + Claude 令牌（Windows：.\setup.ps1）
+cd my-testers && ./setup.sh --codex   # 只需设置结果加密，不询问 Anthropic 令牌
 gh workflow run agent-testers.yml     # 演示：2 个 Android + 2 个 iOS 测试员，约 20 分钟
 bash scripts/collect.sh <run id>      # 解密报告并归并重复项：runs/<id>/SUMMARY.md
 ```

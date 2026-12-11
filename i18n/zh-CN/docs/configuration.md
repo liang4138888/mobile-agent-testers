@@ -15,7 +15,7 @@ gh workflow run agent-testers.yml -f source_repo=you/app -f app_id=com.you.app \
 | `brief` | 给智能体的说明：[AGENT_BRIEF.md](../../../AGENT_BRIEF.md) 用于探索，[briefs/improve.md](../../../briefs/improve.md) 用于改进报告，也可以用你自己写的来测某个功能 |
 | `bug_report` | 要复现的缺陷，而不是自由探索：一个 issue（`owner/repo#123` 或它的链接），或者直接写步骤。每个智能体在自己的设备上照着做（[briefs/reproduce.md](../../../briefs/reproduce.md)） |
 | `web_personas`, `web_url` | 网页角色的 id（`tom`、`amelie`、`lena`、`arjun`）、`all` 或 `none`（默认），以及要测试的网站地址。其他平台保持默认值，所以只测网页时请设置 `android_personas=none` 和 `ios_personas=none`。 |
-| `model`、`llm_base_url` | 默认 `sonnet`，想省钱用 `haiku`，也可以用任何兼容 Anthropic 接口的 API，密钥放在 `LLM_API_KEY` secret 里（[docs/cheaper-models.md](../../../docs/cheaper-models.md)） |
+| `model`、`model_provider`、`llm_base_url` | `model_provider=codex` 通过本机路由器运行 Codex 当前模型，默认 `gpt-6.1-sol`（[Codex 配置](codex-model.md)）。`anthropic` 使用原来的 Claude 路径；`custom` 配合 `llm_base_url` 和 `LLM_API_KEY` secret 使用其他兼容 Anthropic 接口的 API（[更便宜的模型](../../../docs/cheaper-models.md)） |
 | `framework` | `auto`（默认），或强制使用下表中的某个框架 |
 | `android_build` + `apk_path`, `ios_build` + `ios_app_path` | 你自己的构建命令，或下载一个预构建的应用（路径相对于 `app_dir`） |
 | `build_args` | 自动构建时追加的参数，两个平台都生效：Flutter 用 `--dart-define=API_URL=https://staging.example.com`，其他框架是 Gradle 和 xcodebuild 的参数。公开仓库里每次运行的输入都是公开的，密钥请放进 `BUILD_ARGS` secret。应用自己的构建代码也能读到这个 secret，所以请用短期或预发布环境的密钥，不要用长期密钥 |

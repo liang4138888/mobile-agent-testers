@@ -2,9 +2,16 @@
 # One-time setup of a testers repo (run it from the repo you created from this template):
 #  1. creates the key pair that encrypts results (private half stays on this machine)
 #  2. sets the ARTIFACT_PASSPHRASE secret
-#  3. asks for your Claude token (subscription) or API key and stores it as a secret
+#  3. asks for a model credential (unless --codex keeps it on a self-hosted machine)
 #  4. commits and pushes the public key
 set -euo pipefail
+
+CODEX_MODE=0
+case "${1:-}" in
+  "") ;;
+  --codex) CODEX_MODE=1 ;;
+  *) echo "Usage: ./setup.sh [--codex]"; exit 2 ;;
+esac
 command -v gh >/dev/null || { echo "Install the GitHub CLI first: https://cli.github.com"; exit 1; }
 command -v openssl >/dev/null || { echo "openssl is required"; exit 1; }
 gh auth status >/dev/null 2>&1 || { echo "Run: gh auth login"; exit 1; }
@@ -28,7 +35,7 @@ if ! grep -qx ARTIFACT_PASSPHRASE <<<"$SECRETS"; then
   openssl rand -hex 32 | gh secret set ARTIFACT_PASSPHRASE
   echo "Secret ARTIFACT_PASSPHRASE set"
 fi
-if ! grep -qxE 'CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY' <<<"$SECRETS"; then
+if [ "$CODEX_MODE" -eq 0 ] && ! grep -qxE 'CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY|CODEX_API_KEY' <<<"$SECRETS"; then
   echo
   echo "Claude access. Either:"
   echo "  1) a Claude Pro/Max subscription: run 'claude setup-token' in another terminal and paste the token"
@@ -64,7 +71,35 @@ if ! git diff --quiet -- results_public.pem 2>/dev/null || ! git ls-files --erro
   git add results_public.pem && git commit -qm "Add results public key" && git push -q
   echo "Public key committed and pushed"
 fi
-cat <<MSG
+if [ "$CODEX_MODE" -eq 1 ]; then
+  cat <<'MSG'
+
+Codex mode is selected. No Anthropic token is needed.
+
+The Codex model service in this setup is on an internal network, so use a
+self-hosted runner with access to it. Keep the credential on that machine:
+
+  install -d -m 700 "$HOME/.mobile-agent-testers"
+  $EDITOR "$HOME/.mobile-agent-testers/codex.env"
+  chmod 600 "$HOME/.mobile-agent-testers/codex.env"
+
+Put these keys in that file, with values supplied by your Codex administrator:
+  CODEX_CHAT_COMPLETIONS_URL=...
+  CODEX_API_KEY=...
+  CODEX_MODEL=gpt-6.1-sol
+
+Do not commit or paste the credential into workflow inputs. For a
+GitHub-hosted runner, store them as repository secrets only after the endpoint is
+reachable from GitHub and the credential owner approves that destination:
+  gh secret set CODEX_CHAT_COMPLETIONS_URL
+  gh secret set CODEX_API_KEY
+
+Then start a run with the self-hosted runner labels, for example:
+  gh workflow run agent-testers.yml -f android_runner=self-hosted \
+    -f ios_runner=self-hosted -f web_runner=self-hosted
+MSG
+else
+  cat <<MSG
 
 Done. Run the demo (2 Android + 2 iOS testers on the demo app, about 20 min):
   gh workflow run agent-testers.yml
@@ -73,3 +108,4 @@ Follow it:
 Then download and decrypt the reports:
   bash scripts/collect.sh \$(gh run list --workflow agent-testers.yml -L 1 --json databaseId -q '.[0].databaseId')
 MSG
+fi

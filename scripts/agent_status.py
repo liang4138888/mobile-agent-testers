@@ -86,6 +86,8 @@ def describe(status, details):
 
 
 def secret_name():
+    if os.environ.get("CODEX_ROUTER_ACTIVE") == "1":
+        return "CODEX_API_KEY or CODEX_ENV_FILE"
     if os.environ.get("LLM_BASE_URL"):
         return "LLM_API_KEY"
     if os.environ.get("ANTHROPIC_API_KEY"):
@@ -104,6 +106,8 @@ def main(argv):
         return status
     if status in PROBLEMS:
         level, title, hint = PROBLEMS[status]
+        if status == "auth" and os.environ.get("CODEX_ROUTER_ACTIVE") == "1":
+            hint = "Check CODEX_API_KEY in the runner-local CODEX_ENV_FILE, or the repository secret if that mode is used."
         print(f"::{level} title={persona} {title}::{hint.format(secret=secret_name())}")
     else:
         print(line)

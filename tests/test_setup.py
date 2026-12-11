@@ -34,7 +34,7 @@ class Setup(unittest.TestCase):
         subprocess.run(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048",
                         "-out", str(keys / "someone_testers.pem")], check=True, capture_output=True)
 
-    def run_setup(self, answers, visibility="PUBLIC"):
+    def run_setup(self, answers, visibility="PUBLIC", args=()):
         work = Path(tempfile.mkdtemp())
         bin_dir, secrets = work / "bin", work / "secrets"
         bin_dir.mkdir()
@@ -45,7 +45,7 @@ class Setup(unittest.TestCase):
         shutil.copy(ROOT / "setup.sh", work / "setup.sh")
         env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": str(self.home),
                "FAKE_SECRETS": str(secrets), "FAKE_VISIBILITY": visibility}
-        proc = subprocess.run(["bash", "setup.sh"], cwd=work, input=answers, capture_output=True,
+        proc = subprocess.run(["bash", "setup.sh", *args], cwd=work, input=answers, capture_output=True,
                               text=True, env=env)
         return proc, secrets
 
@@ -73,6 +73,15 @@ class Setup(unittest.TestCase):
         self.assertIn("does not start with sk-ant-oat", proc.stdout)
         self.assertIn("someone/testers is private", proc.stdout)
         self.assertEqual((secrets / "CLAUDE_CODE_OAUTH_TOKEN").read_text(), "something-else")
+
+    def test_codex_mode_needs_no_anthropic_token(self):
+        proc, secrets = self.run_setup("", args=("--codex",))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertFalse((secrets / "CLAUDE_CODE_OAUTH_TOKEN").exists())
+        self.assertFalse((secrets / "ANTHROPIC_API_KEY").exists())
+        self.assertIn("No Anthropic token is needed", proc.stdout)
+        self.assertIn("CODEX_CHAT_COMPLETIONS_URL", proc.stdout)
+        self.assertIn("-f android_runner=self-hosted", proc.stdout)
 
 
 if __name__ == "__main__":
